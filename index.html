@@ -1,0 +1,966 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UNICEF Outreach Verification — RSPHCMB</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', system-ui, sans-serif; background: #f0f4f8; }
+    input, select, textarea, button { font-family: inherit; }
+    @media print { .noprint { display: none !important; } }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState } = React;
+
+// ─── Supabase Config ──────────────────────────────────────────────────────────
+const SUPABASE_URL = "https://rzpaxfvvyibwgmmtjavt.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ6cGF4ZnZ2eWlid2dtbXRqYXZ0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIxODgzODQsImV4cCI6MjA5Nzc2NDM4NH0.jduXmDA95xmxdBd-nl6P9L19SWzbbvZtHIva5dgqrpY";
+
+const sbFetch = async (endpoint, method = "GET", body = null) => {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${endpoint}`, {
+    method,
+    headers: {
+      "apikey": SUPABASE_ANON_KEY,
+      "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
+      "Content-Type": "application/json",
+      "Prefer": method === "POST" ? "return=representation" : "",
+    },
+    body: body ? JSON.stringify(body) : null,
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return method === "DELETE" ? null : res.json();
+};
+
+// ─── Constants ────────────────────────────────────────────────────────────────
+const LGAS = [
+  "Abua/Odual","Ahoada East","Ahoada West","Akuku-Toru","Andoni",
+  "Asari-Toru","Bonny","Degema","Eleme","Emohua","Etche","Gokana",
+  "Ikwerre","Khana","Obio/Akpor","Ogba/Egbema/Ndoni","Ogu/Bolo",
+  "Okrika","Omuma","Opobo/Nkoro","Oyigbo","Port Harcourt","Tai"
+];
+const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+const YEARS  = ["2024","2025","2026"];
+const FACILITY_TYPES = ["PHC (Primary Health Centre)","General Hospital","Cottage Hospital","Maternal & Child Health Clinic","Private Facility","Other"];
+const VACCINES = ["OPV0","OPV1","OPV2","OPV3","Penta1","Penta2","Penta3","PCV1","PCV2","PCV3","IPV","Rota1","Rota2","Measles1","Measles2","Vit A","HPV Dose 1","HPV Dose 2"];
+const DISCREPANCY_REASONS = [
+  "Session not conducted at all",
+  "Session conducted but data not entered into DHIS2",
+  "Session conducted at wrong/different location",
+  "Session dates differ from what was claimed",
+  "DHIS2 entry found but no supporting register",
+  "Register exists but tally does not match DHIS2",
+  "Session plan exists but no register entries found",
+  "Location visited — no community member confirms session",
+  "Team not found / not recognised at claimed location",
+  "Other (specify below)",
+];
+const VERDICTS = [
+  { value:"confirmed",    label:"✅ CONFIRMED",    short:"Confirmed",    desc:"Register, session plan, DHIS2, and location all consistent with claim",           color:"#16a34a", bg:"#dcfce7", border:"#86efac" },
+  { value:"partial",      label:"⚠️ PARTIAL",      short:"Partial",      desc:"Session likely conducted but documentation incomplete or DHIS2 entry missing",    color:"#d97706", bg:"#fef9c3", border:"#fde68a" },
+  { value:"not_done",     label:"❌ NOT DONE",     short:"Not Done",     desc:"No credible evidence the session was conducted",                                  color:"#dc2626", bg:"#fee2e2", border:"#fca5a5" },
+  { value:"inconclusive", label:"🔍 INCONCLUSIVE", short:"Inconclusive", desc:"Records unavailable or conflicting — further verification needed",                color:"#7c3aed", bg:"#ede9fe", border:"#c4b5fd" },
+];
+const STEPS = [
+  { id:0, icon:"🧑‍💼", label:"Verifier"  },
+  { id:1, icon:"🏥",   label:"Facility"  },
+  { id:2, icon:"📋",   label:"Sessions"  },
+  { id:3, icon:"📖",   label:"Register"  },
+  { id:4, icon:"🗺️",   label:"Plan"      },
+  { id:5, icon:"💻",   label:"DHIS2"     },
+  { id:6, icon:"📍",   label:"Location"  },
+  { id:7, icon:"⚖️",   label:"Verdict"   },
+  { id:8, icon:"📤",   label:"Submit"    },
+];
+
+const BLANK_SESSION = (month="", year="2025") => ({
+  month, year,
+  claimedLocation:"", claimedCommunity:"",
+  vaccinesReported:[],
+  registerFound:null, registerEntryFound:null,
+  registerDate:"", registerLocation:"",
+  registerTallyOPV:"", registerTallyPenta:"", registerTallyOther:"",
+  registerMatchesClaim:null, registerNotes:"",
+  sessionPlanFound:null, sessionPlanDate:"", sessionPlanLocation:"",
+  sessionPlanSigned:null, sessionPlanMatchesClaim:null, sessionPlanNotes:"",
+  dhis2EntryFound:null, dhis2Period:"", dhis2OrgUnit:"",
+  dhis2TallyOPV:"", dhis2TallyPenta:"",
+  dhis2MatchesRegister:null, dhis2Notes:"",
+  locationVisited:null, locationExists:null, communityConfirms:null, locationFindings:"",
+  verdict:"", discrepancyReasons:[], otherReason:"", verifierNotes:"",
+});
+
+const BLANK_FORM = {
+  verifierName:"", verifierRole:"",
+  verificationDate: new Date().toISOString().split("T")[0],
+  verificationTeam:"",
+  lga:"", facilityName:"", facilityType:"", facilityCode:"",
+  lioName:"", lioPhone:"", facilityFocalPerson:"",
+  periodMonths:[], periodYear:"2025",
+  totalSessionsExpected:"", totalSessionsClaimed:"", monthsClaimed:"",
+  sessions:[],
+  overallFindings:"", recommendedAction:"", followUpDate:"",
+  supervisorDeclaration:false,
+};
+
+// ─── UI Atoms ─────────────────────────────────────────────────────────────────
+const Field = ({label,req,hint,children}) => (
+  <div style={{display:"flex",flexDirection:"column",gap:4}}>
+    <label style={{fontSize:13,fontWeight:700,color:"#334155"}}>
+      {label}{req&&<span style={{color:"#dc2626",marginLeft:2}}>*</span>}
+    </label>
+    {children}
+    {hint&&<span style={{fontSize:11,color:"#94a3b8",fontStyle:"italic"}}>{hint}</span>}
+  </div>
+);
+const inp = {border:"1.5px solid #cbd5e1",borderRadius:8,padding:"9px 12px",fontSize:14,color:"#1e293b",width:"100%",outline:"none",background:"#fff"};
+const Inp = ({value,onChange,type="text",placeholder,disabled}) => (
+  <input style={{...inp,background:disabled?"#f8fafc":"#fff"}} type={type} value={value}
+    placeholder={placeholder} disabled={disabled} onChange={e=>onChange(e.target.value)} />
+);
+const Sel = ({value,onChange,options,placeholder}) => (
+  <select style={{...inp}} value={value} onChange={e=>onChange(e.target.value)}>
+    <option value="">{placeholder||"-- Select --"}</option>
+    {options.map(o=>typeof o==="string"
+      ?<option key={o} value={o}>{o}</option>
+      :<option key={o.value} value={o.value}>{o.label}</option>)}
+  </select>
+);
+const TA = ({value,onChange,placeholder,rows=3}) => (
+  <textarea style={{...inp,resize:"vertical"}} rows={rows} value={value}
+    placeholder={placeholder} onChange={e=>onChange(e.target.value)} />
+);
+const TwoCol = ({children}) => <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>{children}</div>;
+const ThreeCol = ({children}) => <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10}}>{children}</div>;
+const Divider = ({label}) => (
+  <div style={{display:"flex",alignItems:"center",gap:10,margin:"2px 0"}}>
+    <div style={{flex:1,height:1,background:"#e2e8f0"}}/>
+    <span style={{fontSize:10,fontWeight:800,color:"#94a3b8",letterSpacing:1.5,whiteSpace:"nowrap"}}>{label}</span>
+    <div style={{flex:1,height:1,background:"#e2e8f0"}}/>
+  </div>
+);
+const InfoBox = ({color="#1e40af",bg="#eff6ff",border="#bfdbfe",children}) => (
+  <div style={{background:bg,border:`1.5px solid ${border}`,borderRadius:10,padding:"10px 14px",fontSize:13,color}}>{children}</div>
+);
+const YN = ({label,value,onChange,hint,na=false,unclear=false}) => {
+  const opts = ["yes","no",...(na?["n/a"]:[]),...(unclear?["unclear"]:[])];
+  const clr = {yes:["#16a34a","#dcfce7"],no:["#dc2626","#fee2e2"],"n/a":["#7c3aed","#ede9fe"],unclear:["#d97706","#fef9c3"]};
+  return (
+    <Field label={label} hint={hint}>
+      <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+        {opts.map(o=>{
+          const [c,bg]=clr[o]||["#64748b","#f1f5f9"];
+          const sel=value===o;
+          return <button key={o} onClick={()=>onChange(o)}
+            style={{padding:"7px 18px",borderRadius:8,border:`1.5px solid ${sel?c:"#cbd5e1"}`,fontSize:12,fontWeight:800,cursor:"pointer",background:sel?bg:"#fff",color:sel?c:"#64748b",textTransform:"uppercase"}}>{o}</button>;
+        })}
+      </div>
+    </Field>
+  );
+};
+const SectionHead = ({icon,title,sub}) => (
+  <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:4}}>
+    <span style={{fontSize:28}}>{icon}</span>
+    <div>
+      <div style={{fontSize:17,fontWeight:800,color:"#0f172a"}}>{title}</div>
+      {sub&&<div style={{fontSize:12,color:"#64748b",marginTop:2}}>{sub}</div>}
+    </div>
+  </div>
+);
+
+// Evidence pill for verdict step
+const EvidencePill = ({label,val}) => {
+  const c = val==="yes"?"#16a34a":val==="no"?"#dc2626":"#94a3b8";
+  const bg= val==="yes"?"#dcfce7":val==="no"?"#fee2e2":"#f1f5f9";
+  return (
+    <div style={{background:bg,borderRadius:8,padding:"8px 4px",textAlign:"center"}}>
+      <div style={{fontSize:10,color:c,fontWeight:700}}>{label}</div>
+      <div style={{fontSize:11,fontWeight:800,color:c,marginTop:2}}>{val?.toUpperCase()||"—"}</div>
+    </div>
+  );
+};
+
+// ─── Main App ─────────────────────────────────────────────────────────────────
+function App() {
+  const [form,setForm] = useState({...BLANK_FORM});
+  const [step,setStep] = useState(0);
+  const [submitted,setSubmitted] = useState(false);
+  const [saving,setSaving] = useState(false);
+  const [saveStatus,setSaveStatus] = useState(null);
+  const [saveError,setSaveError] = useState("");
+  const [view,setView] = useState("form");
+  const [dashData,setDashData] = useState([]);
+  const [dashLoading,setDashLoading] = useState(false);
+  const [dashError,setDashError] = useState("");
+
+  const set = (k,v) => setForm(f=>({...f,[k]:v}));
+  const setSession = (i,val) => { const s=[...form.sessions]; s[i]=val; setForm(f=>({...f,sessions:s})); };
+
+  const toggleMonth = m => {
+    const months = form.periodMonths.includes(m)
+      ? form.periodMonths.filter(x=>x!==m)
+      : [...form.periodMonths,m];
+    set("periodMonths",months);
+  };
+
+  const buildSessions = () => {
+    const count = parseInt(form.totalSessionsClaimed)||0;
+    if(count<1||count>32) return;
+    const months = form.periodMonths.length>0?form.periodMonths:[""];
+    const newSessions=[];
+    for(let i=0;i<count;i++){
+      const month = months[Math.floor(i/(count/months.length))]||months[months.length-1]||"";
+      newSessions.push(BLANK_SESSION(month,form.periodYear));
+    }
+    setForm(f=>({...f,sessions:newSessions}));
+  };
+
+  const verdictCounts = () => {
+    const c={confirmed:0,partial:0,not_done:0,inconclusive:0,pending:0};
+    form.sessions.forEach(s=>s.verdict?c[s.verdict]++:c.pending++);
+    return c;
+  };
+
+  // ── Save to Supabase ────────────────────────────────────────────────────────
+  const saveToSupabase = async () => {
+    setSaving(true); setSaveStatus(null);
+    try {
+      const vc = verdictCounts();
+      const payload = {
+        verifier_name: form.verifierName,
+        verifier_role: form.verifierRole,
+        verification_date: form.verificationDate,
+        verification_team: form.verificationTeam,
+        lga: form.lga,
+        facility_name: form.facilityName,
+        facility_type: form.facilityType,
+        facility_code: form.facilityCode,
+        lio_name: form.lioName,
+        lio_phone: form.lioPhone,
+        facility_focal_person: form.facilityFocalPerson,
+        period_months: form.periodMonths.join(", "),
+        period_year: form.periodYear,
+        total_sessions_expected: parseInt(form.totalSessionsExpected)||null,
+        total_sessions_claimed: parseInt(form.totalSessionsClaimed)||null,
+        months_claimed: form.monthsClaimed,
+        sessions: form.sessions,
+        count_confirmed: vc.confirmed,
+        count_partial: vc.partial,
+        count_not_done: vc.not_done,
+        count_inconclusive: vc.inconclusive,
+        overall_findings: form.overallFindings,
+        recommended_action: form.recommendedAction,
+        follow_up_date: form.followUpDate||null,
+      };
+      await sbFetch("outreach_verifications","POST",payload);
+      setSaveStatus("success");
+    } catch(err) {
+      setSaveStatus("error");
+      setSaveError(err.message);
+    } finally { setSaving(false); }
+  };
+
+  // ── Load Dashboard ──────────────────────────────────────────────────────────
+  const loadDashboard = async () => {
+    setDashLoading(true); setDashError("");
+    try {
+      const data = await sbFetch("outreach_verifications?select=*&order=created_at.desc");
+      setDashData(data);
+    } catch(e) { setDashError(e.message); }
+    finally { setDashLoading(false); }
+  };
+
+  // ── DASHBOARD VIEW ──────────────────────────────────────────────────────────
+  if(view==="dashboard") {
+    const totFacilities = dashData.length;
+    const byV = {confirmed:0,partial:0,not_done:0,inconclusive:0};
+    dashData.forEach(d=>{
+      byV.confirmed+=d.count_confirmed||0; byV.partial+=d.count_partial||0;
+      byV.not_done+=d.count_not_done||0; byV.inconclusive+=d.count_inconclusive||0;
+    });
+    const totSessions = Object.values(byV).reduce((a,b)=>a+b,0);
+    const totExpected = dashData.reduce((a,d)=>a+(d.total_sessions_expected||0),0);
+    const totClaimed  = dashData.reduce((a,d)=>a+(d.total_sessions_claimed||0),0);
+
+    // By LGA
+    const byLGA={};
+    dashData.forEach(d=>{
+      if(!byLGA[d.lga]) byLGA[d.lga]={confirmed:0,partial:0,not_done:0,inconclusive:0,facilities:0,expected:0,claimed:0};
+      byLGA[d.lga].facilities++;
+      byLGA[d.lga].expected+=d.total_sessions_expected||0;
+      byLGA[d.lga].claimed+=d.total_sessions_claimed||0;
+      byLGA[d.lga].confirmed+=d.count_confirmed||0;
+      byLGA[d.lga].partial+=d.count_partial||0;
+      byLGA[d.lga].not_done+=d.count_not_done||0;
+      byLGA[d.lga].inconclusive+=d.count_inconclusive||0;
+    });
+
+    return (
+      <div style={{fontFamily:"'Segoe UI',system-ui,sans-serif",background:"#f0f4f8",minHeight:"100vh"}}>
+        <style>{`@media print{.noprint{display:none!important}}`}</style>
+        {/* Header */}
+        <div style={{background:"linear-gradient(135deg,#003f7f,#0066cc)",color:"#fff",padding:"18px 20px",display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:10}}>
+          <div>
+            <div style={{fontSize:10,fontWeight:800,letterSpacing:2,background:"#fbbf24",color:"#713f12",display:"inline-block",padding:"2px 10px",borderRadius:20,marginBottom:6}}>RSPHCMB · SIO LIVE DASHBOARD</div>
+            <h1 style={{fontSize:18,fontWeight:800,margin:"0 0 2px"}}>Outreach Verification Dashboard</h1>
+            <p style={{fontSize:11,opacity:0.8,margin:0}}>UNICEF-Supported Sessions · DHIS2 Non-Reporting Investigation · Rivers State</p>
+          </div>
+          <div style={{display:"flex",gap:8}} className="noprint">
+            <button onClick={loadDashboard} style={{padding:"8px 14px",background:"rgba(255,255,255,0.15)",color:"#fff",border:"1.5px solid rgba(255,255,255,0.3)",borderRadius:8,fontSize:12,fontWeight:700,cursor:"pointer"}}>🔄 Refresh</button>
+            <button onClick={()=>window.print()} style={{padding:"8px 14px",background:"rgba(255,255,255,0.15)",color:"#fff",border:"1.5px solid rgba(255,255,255,0.3)",borderRadius:8,fontSize:12,fontWeight:700,cursor:"pointer"}}>🖨️ Print</button>
+            <button onClick={()=>setView("form")} style={{padding:"8px 14px",background:"#fbbf24",color:"#713f12",border:"none",borderRadius:8,fontSize:12,fontWeight:700,cursor:"pointer"}}>+ New Verification</button>
+          </div>
+        </div>
+
+        <div style={{padding:16,display:"flex",flexDirection:"column",gap:14}}>
+          {dashLoading && <InfoBox>Loading data from Supabase...</InfoBox>}
+          {dashError && <InfoBox color="#991b1b" bg="#fee2e2" border="#fca5a5">❌ {dashError}<br/><small>Ensure the table exists — run the SQL file provided.</small></InfoBox>}
+
+          {/* KPI Row */}
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10}}>
+            {[
+              {label:"Facilities Verified",val:totFacilities,color:"#003f7f",bg:"#eff6ff",border:"#bfdbfe"},
+              {label:"Sessions Expected",val:totExpected,color:"#1e3a5f",bg:"#f0f9ff",border:"#bae6fd"},
+              {label:"Sessions Claimed",val:totClaimed,color:"#334155",bg:"#f8fafc",border:"#e2e8f0"},
+            ].map(k=>(
+              <div key={k.label} style={{background:k.bg,border:`2px solid ${k.border}`,borderRadius:12,padding:"12px 14px"}}>
+                <div style={{fontSize:28,fontWeight:900,color:k.color}}>{k.val}</div>
+                <div style={{fontSize:11,fontWeight:700,color:k.color,marginTop:2}}>{k.label}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* Verdict KPIs */}
+          <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:8}}>
+            {VERDICTS.map(v=>(
+              <div key={v.value} style={{background:v.bg,border:`2px solid ${v.border}`,borderRadius:10,padding:"12px 6px",textAlign:"center"}}>
+                <div style={{fontSize:26,fontWeight:900,color:v.color}}>{byV[v.value]}</div>
+                <div style={{fontSize:10,fontWeight:800,color:v.color}}>{v.short}</div>
+                {totSessions>0&&<div style={{fontSize:11,color:v.color,opacity:0.8,marginTop:2}}>{Math.round(byV[v.value]/totSessions*100)}%</div>}
+              </div>
+            ))}
+          </div>
+
+          {/* LGA Table */}
+          {Object.keys(byLGA).length>0&&(
+            <div style={{background:"#fff",borderRadius:12,overflow:"hidden",border:"1.5px solid #e2e8f0"}}>
+              <div style={{background:"#1e3a5f",color:"#fff",padding:"10px 16px",fontWeight:800,fontSize:14}}>Results by LGA</div>
+              <div style={{overflowX:"auto"}}>
+                <table style={{width:"100%",borderCollapse:"collapse",fontSize:13}}>
+                  <thead>
+                    <tr style={{background:"#f8fafc"}}>
+                      {["LGA","Facilities","Expected","Claimed","✅ Done","⚠️ Partial","❌ Not Done","🔍 Unclear"].map(h=>(
+                        <th key={h} style={{padding:"8px 12px",textAlign:"left",fontWeight:700,color:"#64748b",borderBottom:"1px solid #e2e8f0",whiteSpace:"nowrap"}}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {Object.entries(byLGA).sort((a,b)=>a[0].localeCompare(b[0])).map(([lga,d])=>(
+                      <tr key={lga} style={{borderBottom:"1px solid #f1f5f9"}}>
+                        <td style={{padding:"8px 12px",fontWeight:700,color:"#1e293b"}}>{lga}</td>
+                        <td style={{padding:"8px 12px",color:"#64748b"}}>{d.facilities}</td>
+                        <td style={{padding:"8px 12px",color:"#64748b"}}>{d.expected||"—"}</td>
+                        <td style={{padding:"8px 12px",color:"#64748b"}}>{d.claimed||"—"}</td>
+                        <td style={{padding:"8px 12px",color:"#16a34a",fontWeight:700}}>{d.confirmed}</td>
+                        <td style={{padding:"8px 12px",color:"#d97706",fontWeight:700}}>{d.partial}</td>
+                        <td style={{padding:"8px 12px",color:"#dc2626",fontWeight:700}}>{d.not_done}</td>
+                        <td style={{padding:"8px 12px",color:"#7c3aed",fontWeight:700}}>{d.inconclusive}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Facility list */}
+          <div style={{background:"#fff",borderRadius:12,overflow:"hidden",border:"1.5px solid #e2e8f0"}}>
+            <div style={{background:"#1e3a5f",color:"#fff",padding:"10px 16px",fontWeight:800,fontSize:14}}>All Verified Facilities ({totFacilities})</div>
+            {!dashLoading&&dashData.length===0&&(
+              <div style={{padding:28,textAlign:"center",color:"#94a3b8",fontSize:14}}>
+                No submissions yet.<br/>
+                <span style={{fontSize:12}}>Submit your first verification to see live data here.</span>
+              </div>
+            )}
+            {dashData.map((d,i)=>{
+              const total=(d.count_confirmed||0)+(d.count_partial||0)+(d.count_not_done||0)+(d.count_inconclusive||0);
+              return(
+                <div key={i} style={{padding:"12px 16px",borderBottom:"1px solid #f1f5f9"}}>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",flexWrap:"wrap",gap:8}}>
+                    <div>
+                      <div style={{fontWeight:800,fontSize:14,color:"#1e293b"}}>{d.facility_name}</div>
+                      <div style={{fontSize:12,color:"#64748b",marginTop:2}}>{d.lga} · {d.period_months} {d.period_year} · Verified by <strong>{d.verifier_name}</strong> on {d.verification_date}</div>
+                      <div style={{fontSize:12,color:"#94a3b8",marginTop:2}}>Expected: {d.total_sessions_expected||"?"} sessions · Claimed: {d.total_sessions_claimed||"?"} ({d.months_claimed||"—"})</div>
+                    </div>
+                    <div style={{display:"flex",gap:5,flexWrap:"wrap"}}>
+                      {VERDICTS.map(v=>d[`count_${v.value}`]>0?(
+                        <span key={v.value} style={{background:v.bg,color:v.color,fontWeight:800,fontSize:11,padding:"3px 10px",borderRadius:20,border:`1px solid ${v.border}`}}>
+                          {d[`count_${v.value}`]} {v.short}
+                        </span>
+                      ):null)}
+                    </div>
+                  </div>
+                  {d.overall_findings&&<div style={{fontSize:12,color:"#374151",marginTop:6,padding:"6px 10px",background:"#f8fafc",borderRadius:6,borderLeft:"3px solid #cbd5e1"}}>{d.overall_findings}</div>}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── REPORT VIEW ──────────────────────────────────────────────────────────────
+  if(submitted) {
+    const vc=verdictCounts();
+    return(
+      <div style={{fontFamily:"'Segoe UI',system-ui,sans-serif",background:"#fff",maxWidth:700,margin:"0 auto",minHeight:"100vh"}}>
+        <style>{`@media print{.noprint{display:none!important}}`}</style>
+        <div style={{background:"linear-gradient(135deg,#003f7f,#0066cc)",color:"#fff",padding:"22px 20px",textAlign:"center"}}>
+          <div style={{fontSize:10,fontWeight:800,letterSpacing:2,background:"#fbbf24",color:"#713f12",display:"inline-block",padding:"3px 12px",borderRadius:20,marginBottom:10}}>RSPHCMB — STATE IMMUNIZATION OFFICE</div>
+          <h1 style={{fontSize:20,fontWeight:800,margin:"0 0 4px"}}>UNICEF Outreach Verification Report</h1>
+          <p style={{fontSize:12,opacity:0.85,margin:0}}>DHIS2 Non-Reporting Investigation · Facility Records Audit · Rivers State</p>
+        </div>
+
+        <div style={{padding:20,display:"flex",flexDirection:"column",gap:16}}>
+          {/* Save bar */}
+          <div className="noprint" style={{display:"flex",gap:10,flexWrap:"wrap"}}>
+            <button onClick={saveToSupabase} disabled={saving}
+              style={{flex:1,padding:12,background:saving?"#94a3b8":"#16a34a",color:"#fff",border:"none",borderRadius:10,fontSize:13,fontWeight:800,cursor:saving?"not-allowed":"pointer",minWidth:140}}>
+              {saving?"Saving…":"☁️ Save to Dashboard"}
+            </button>
+            <button onClick={()=>window.print()} style={{flex:1,padding:12,background:"#003f7f",color:"#fff",border:"none",borderRadius:10,fontSize:13,fontWeight:800,cursor:"pointer",minWidth:120}}>🖨️ Print / PDF</button>
+            <button onClick={()=>{setForm({...BLANK_FORM});setStep(0);setSubmitted(false);setSaveStatus(null);}}
+              style={{flex:1,padding:12,background:"#f1f5f9",color:"#374151",border:"none",borderRadius:10,fontSize:13,fontWeight:800,cursor:"pointer",minWidth:100}}>➕ New</button>
+          </div>
+          {saveStatus==="success"&&<InfoBox color="#166534" bg="#dcfce7" border="#86efac">✅ Saved to Supabase dashboard successfully.</InfoBox>}
+          {saveStatus==="error"&&<InfoBox color="#991b1b" bg="#fee2e2" border="#fca5a5">❌ Save failed: {saveError}<br/>You can still print this report.</InfoBox>}
+
+          {/* Verdict summary */}
+          <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:8}}>
+            {VERDICTS.map(v=>(
+              <div key={v.value} style={{background:v.bg,border:`2px solid ${v.border}`,borderRadius:10,padding:"10px 6px",textAlign:"center"}}>
+                <div style={{fontSize:24,fontWeight:900,color:v.color}}>{vc[v.value]}</div>
+                <div style={{fontSize:10,fontWeight:800,color:v.color}}>{v.short}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* Facility info */}
+          <div style={{border:"1px solid #e2e8f0",borderRadius:10,overflow:"hidden"}}>
+            <div style={{background:"#1e3a5f",color:"#fff",padding:"8px 14px",fontSize:13,fontWeight:800}}>VERIFICATION DETAILS</div>
+            {[
+              ["Verifier",form.verifierName],["Role",form.verifierRole],
+              ["Verification Date",form.verificationDate],["Team",form.verificationTeam],
+              ["LGA",form.lga],["Facility",form.facilityName],
+              ["Facility Type",form.facilityType],["Facility Code",form.facilityCode],
+              ["LIO",form.lioName],["LIO Phone",form.lioPhone],
+              ["Focal Person",form.facilityFocalPerson],
+              ["Period",`${form.periodMonths.join(", ")} ${form.periodYear}`],
+              ["Sessions Expected",form.totalSessionsExpected],
+              ["Sessions Claimed",`${form.totalSessionsClaimed}${form.monthsClaimed?" ("+form.monthsClaimed+")":""}`],
+            ].filter(([,v])=>v).map(([k,v])=>(
+              <div key={k} style={{display:"flex",borderBottom:"1px solid #f1f5f9",padding:"7px 14px"}}>
+                <span style={{width:180,fontSize:13,color:"#64748b",flexShrink:0}}>{k}</span>
+                <strong style={{fontSize:13,color:"#1e293b"}}>{v}</strong>
+              </div>
+            ))}
+          </div>
+
+          {/* Session details */}
+          {form.sessions.map((s,i)=>{
+            const vd=VERDICTS.find(v=>v.value===s.verdict);
+            const rows=[
+              ["Claimed Community",s.claimedCommunity],
+              ["Vaccines Claimed",s.vaccinesReported.join(", ")||"—"],
+              ["──",""],
+              ["Register Found?",s.registerFound?.toUpperCase()],
+              ["Register Entry?",s.registerEntryFound?.toUpperCase()],
+              ["Register Date",s.registerDate],["Register Location",s.registerLocation],
+              ["OPV Tally (Register)",s.registerTallyOPV],["Penta Tally (Register)",s.registerTallyPenta],
+              ["Register Matches Claim?",s.registerMatchesClaim?.toUpperCase()],
+              ["Register Notes",s.registerNotes],
+              ["──",""],
+              ["Session Plan Found?",s.sessionPlanFound?.toUpperCase()],
+              ["Plan Date",s.sessionPlanDate],["Plan Location",s.sessionPlanLocation],
+              ["Plan Signed?",s.sessionPlanSigned?.toUpperCase()],
+              ["Plan Matches Claim?",s.sessionPlanMatchesClaim?.toUpperCase()],
+              ["Plan Notes",s.sessionPlanNotes],
+              ["──",""],
+              ["DHIS2 Entry?",s.dhis2EntryFound?.toUpperCase()],
+              ["DHIS2 Period",s.dhis2Period],["DHIS2 Org Unit",s.dhis2OrgUnit],
+              ["DHIS2 OPV Tally",s.dhis2TallyOPV],["DHIS2 Penta Tally",s.dhis2TallyPenta],
+              ["DHIS2 Matches Register?",s.dhis2MatchesRegister?.toUpperCase()],
+              ["DHIS2 Notes",s.dhis2Notes],
+              ["──",""],
+              ["Location Visited?",s.locationVisited?.toUpperCase()],
+              ["Location Exists?",s.locationExists?.toUpperCase()],
+              ["Community Confirms?",s.communityConfirms?.toUpperCase()],
+              ["Location Findings",s.locationFindings],
+              ["──",""],
+              ["Discrepancy Reasons",s.discrepancyReasons.join("; ")||"—"],
+              ["Other Reason",s.otherReason],
+              ["Verifier Notes",s.verifierNotes],
+            ].filter(([,v])=>v&&v!=="undefined");
+            return(
+              <div key={i} style={{border:`2px solid ${vd?.border||"#e2e8f0"}`,borderRadius:12,overflow:"hidden"}}>
+                <div style={{background:vd?.color||"#94a3b8",color:"#fff",padding:"10px 16px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                  <span style={{fontWeight:800}}>Session {i+1} — {s.month} {s.year} · {s.claimedLocation||"—"}</span>
+                  {vd&&<span style={{background:"rgba(255,255,255,0.25)",padding:"2px 12px",borderRadius:20,fontSize:11,fontWeight:800}}>{vd.label}</span>}
+                </div>
+                <table style={{width:"100%",borderCollapse:"collapse",fontSize:13}}>
+                  <tbody>
+                    {rows.map(([k,v],ri)=>k==="──"?(
+                      <tr key={ri}><td colSpan={2} style={{height:3,background:"#f8fafc"}}/></tr>
+                    ):(
+                      <tr key={ri} style={{borderBottom:"1px solid #f8fafc"}}>
+                        <td style={{padding:"6px 14px",color:"#64748b",width:"42%",verticalAlign:"top"}}>{k}</td>
+                        <td style={{padding:"6px 14px",color:v==="YES"?"#166534":v==="NO"?"#991b1b":"#1e293b",fontWeight:v==="YES"||v==="NO"?700:400}}>{v}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
+          })}
+
+          {/* Overall */}
+          {(form.overallFindings||form.recommendedAction||form.followUpDate)&&(
+            <div style={{border:"1px solid #e2e8f0",borderRadius:10,overflow:"hidden"}}>
+              <div style={{background:"#1e3a5f",color:"#fff",padding:"8px 14px",fontSize:13,fontWeight:800}}>OVERALL FINDINGS & RECOMMENDED ACTIONS</div>
+              <div style={{padding:14,fontSize:13,display:"flex",flexDirection:"column",gap:8}}>
+                {form.overallFindings&&<><strong>Overall Findings:</strong><p style={{margin:0,color:"#374151"}}>{form.overallFindings}</p></>}
+                {form.recommendedAction&&<><strong>Recommended Action:</strong><p style={{margin:0,color:"#374151"}}>{form.recommendedAction}</p></>}
+                {form.followUpDate&&<p style={{margin:0}}><strong>Follow-up Date:</strong> {form.followUpDate}</p>}
+              </div>
+            </div>
+          )}
+
+          {/* Signature */}
+          <div style={{border:"1.5px solid #cbd5e1",borderRadius:10,padding:16}}>
+            <p style={{fontSize:13,color:"#374151",margin:"0 0 20px"}}>I certify that the above findings are based on direct review of facility records, session plans, DHIS2 data, and physical location visits conducted on {form.verificationDate}.</p>
+            <div style={{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:12,paddingTop:8,borderTop:"1px solid #e2e8f0",fontSize:13,color:"#374151"}}>
+              <span>Signature: _________________________________</span>
+              <span>Date: _______________</span>
+            </div>
+            <p style={{fontSize:11,color:"#94a3b8",marginTop:12,textAlign:"center"}}>Rivers State Primary Health Care Management Board · State Immunization Office · Port Harcourt</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── FORM STEPS ────────────────────────────────────────────────────────────────
+  const vc = verdictCounts();
+
+  const renderStep = () => {
+    switch(step) {
+      // ── Step 0: Verifier ──
+      case 0: return(
+        <div style={{display:"flex",flexDirection:"column",gap:14}}>
+          <SectionHead icon="🧑‍💼" title="State Verifier Information" sub="Who is conducting this records audit?" />
+          <Field label="Verifier Name" req><Inp value={form.verifierName} onChange={v=>set("verifierName",v)} placeholder="Full name" /></Field>
+          <Field label="Role / Designation" req><Inp value={form.verifierRole} onChange={v=>set("verifierRole",v)} placeholder="e.g. SIO, Deputy SIO, UNICEF Officer, WHO Officer" /></Field>
+          <Field label="Date of Verification" req><Inp type="date" value={form.verificationDate} onChange={v=>set("verificationDate",v)} /></Field>
+          <Field label="Other Team Members Present" hint="Names and roles of everyone on the verification team">
+            <TA value={form.verificationTeam} onChange={v=>set("verificationTeam",v)} placeholder="e.g. Dr. A. Briggs (WHO), Mr. S. Daniel (State Cold Chain Officer)..." rows={2} />
+          </Field>
+        </div>
+      );
+
+      // ── Step 1: Facility ──
+      case 1: return(
+        <div style={{display:"flex",flexDirection:"column",gap:14}}>
+          <SectionHead icon="🏥" title="Facility & LGA Details" sub="Which facility are you auditing today?" />
+          <Field label="LGA" req><Sel value={form.lga} onChange={v=>set("lga",v)} options={LGAS} /></Field>
+          <Field label="Facility Name" req><Inp value={form.facilityName} onChange={v=>set("facilityName",v)} placeholder="e.g. Ogu PHC / Ngo Cottage Hospital" /></Field>
+          <TwoCol>
+            <Field label="Facility Type"><Sel value={form.facilityType} onChange={v=>set("facilityType",v)} options={FACILITY_TYPES} /></Field>
+            <Field label="DHIS2 / Facility Code" hint="As shown on DHIS2"><Inp value={form.facilityCode} onChange={v=>set("facilityCode",v)} placeholder="Optional" /></Field>
+          </TwoCol>
+          <TwoCol>
+            <Field label="LIO Name"><Inp value={form.lioName} onChange={v=>set("lioName",v)} placeholder="LIO for this LGA" /></Field>
+            <Field label="LIO Phone"><Inp value={form.lioPhone} onChange={v=>set("lioPhone",v)} type="tel" /></Field>
+          </TwoCol>
+          <Field label="Facility Staff / Focal Person Present" hint="Name and designation of person who provided records">
+            <Inp value={form.facilityFocalPerson} onChange={v=>set("facilityFocalPerson",v)} placeholder="e.g. Nurse-in-Charge, Records Officer" />
+          </Field>
+        </div>
+      );
+
+      // ── Step 2: Sessions setup ──
+      case 2: return(
+        <div style={{display:"flex",flexDirection:"column",gap:14}}>
+          <SectionHead icon="📋" title="Sessions to Verify" sub="Define what this facility owes and what they claim to have done." />
+          <InfoBox>
+            Each facility was expected to conduct outreaches across <strong>4 months</strong>. Some claim 2 months done, some claim all 4. Enter the details below to generate one verification card per claimed session.
+          </InfoBox>
+
+          <Divider label="VERIFICATION PERIOD" />
+          <Field label="Select the 4 Months Covered" req>
+            <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+              {MONTHS.map(m=>{
+                const sel=form.periodMonths.includes(m);
+                return(
+                  <button key={m} onClick={()=>toggleMonth(m)}
+                    style={{padding:"6px 12px",borderRadius:20,border:`1.5px solid ${sel?"#003f7f":"#cbd5e1"}`,fontSize:12,fontWeight:700,cursor:"pointer",background:sel?"#003f7f":"#fff",color:sel?"#fff":"#64748b"}}>
+                    {m}
+                  </button>
+                );
+              })}
+            </div>
+            <span style={{fontSize:11,color:"#94a3b8",marginTop:4}}>{form.periodMonths.length} month(s) selected</span>
+          </Field>
+          <TwoCol>
+            <Field label="Year"><Sel value={form.periodYear} onChange={v=>set("periodYear",v)} options={YEARS} /></Field>
+            <Field label="Total Sessions Expected (protocol)" req hint="e.g. 16 sessions over 4 months">
+              <Inp type="number" value={form.totalSessionsExpected} onChange={v=>set("totalSessionsExpected",v)} placeholder="e.g. 16" />
+            </Field>
+          </TwoCol>
+
+          <Divider label="WHAT THIS FACILITY CLAIMS" />
+          <TwoCol>
+            <Field label="No. of Sessions They Claim Done" req hint="e.g. 8 (2 months) or 16 (4 months)">
+              <Inp type="number" value={form.totalSessionsClaimed} onChange={v=>set("totalSessionsClaimed",v)} placeholder="e.g. 8" />
+            </Field>
+            <Field label="Which Months They Claim" hint="In their own words">
+              <Inp value={form.monthsClaimed} onChange={v=>set("monthsClaimed",v)} placeholder="e.g. January – February" />
+            </Field>
+          </TwoCol>
+
+          <button onClick={buildSessions}
+            disabled={!form.totalSessionsClaimed||parseInt(form.totalSessionsClaimed)<1}
+            style={{width:"100%",padding:13,background:(!form.totalSessionsClaimed||parseInt(form.totalSessionsClaimed)<1)?"#94a3b8":"#003f7f",color:"#fff",border:"none",borderRadius:10,fontSize:14,fontWeight:800,cursor:(!form.totalSessionsClaimed||parseInt(form.totalSessionsClaimed)<1)?"not-allowed":"pointer"}}>
+            Generate {form.totalSessionsClaimed||"?"} Session Verification Card{parseInt(form.totalSessionsClaimed)>1?"s":""} →
+          </button>
+          {form.sessions.length>0&&(
+            <InfoBox color="#166534" bg="#dcfce7" border="#86efac">
+              ✅ {form.sessions.length} session cards generated. Proceed through the next steps to verify each one.
+            </InfoBox>
+          )}
+        </div>
+      );
+
+      // ── Step 3: Register ──
+      case 3: return(
+        <div style={{display:"flex",flexDirection:"column",gap:10}}>
+          <SectionHead icon="📖" title="Child Health / Outreach Register" sub="Check the facility register for each claimed session." />
+          {form.sessions.length===0
+            ? <InfoBox color="#92400e" bg="#fef3c7" border="#fbbf24">⚠️ Go back to Step 3 and generate session cards first.</InfoBox>
+            : form.sessions.map((s,i)=>(
+              <div key={i} style={{border:"1.5px solid #e2e8f0",borderRadius:12,overflow:"hidden",marginBottom:8}}>
+                <div style={{background:"#1e3a5f",color:"#fff",padding:"9px 16px",fontWeight:800,fontSize:13}}>
+                  Session {i+1} — {s.month} {s.year}
+                </div>
+                <div style={{padding:14,display:"flex",flexDirection:"column",gap:12}}>
+                  {/* Claimed reminder */}
+                  <div style={{background:"#f8fafc",border:"1px solid #e2e8f0",borderRadius:8,padding:"8px 12px",fontSize:12,color:"#64748b"}}>
+                    <strong>Team claimed:</strong> {s.claimedLocation||"Location not yet entered"} · {s.claimedCommunity||"Community not entered"}
+                  </div>
+                  <TwoCol>
+                    <Field label="Claimed Site"><Inp value={s.claimedLocation} onChange={v=>setSession(i,{...s,claimedLocation:v})} placeholder="Site / location name" /></Field>
+                    <Field label="Claimed Community"><Inp value={s.claimedCommunity} onChange={v=>setSession(i,{...s,claimedCommunity:v})} placeholder="Village / community" /></Field>
+                  </TwoCol>
+                  <Field label="Vaccines Reported by Team">
+                    <div style={{display:"flex",flexWrap:"wrap",gap:5}}>
+                      {VACCINES.map(v=>{
+                        const sel=s.vaccinesReported.includes(v);
+                        return<button key={v} onClick={()=>{const arr=sel?s.vaccinesReported.filter(x=>x!==v):[...s.vaccinesReported,v];setSession(i,{...s,vaccinesReported:arr});}}
+                          style={{padding:"4px 9px",borderRadius:20,border:`1.5px solid ${sel?"#16a34a":"#cbd5e1"}`,fontSize:11,fontWeight:700,cursor:"pointer",background:sel?"#dcfce7":"#fff",color:sel?"#166534":"#64748b"}}>{v}</button>;
+                      })}
+                    </div>
+                  </Field>
+                  <Divider label="REGISTER CHECK" />
+                  <YN label="Was the outreach / child health register found at the facility?" value={s.registerFound} onChange={v=>setSession(i,{...s,registerFound:v})} />
+                  {s.registerFound==="yes"&&<>
+                    <YN label="Is there a register entry for this session?" value={s.registerEntryFound} onChange={v=>setSession(i,{...s,registerEntryFound:v})} />
+                    {s.registerEntryFound==="yes"&&<>
+                      <TwoCol>
+                        <Field label="Date in Register"><Inp type="date" value={s.registerDate} onChange={v=>setSession(i,{...s,registerDate:v})} /></Field>
+                        <Field label="Location in Register"><Inp value={s.registerLocation} onChange={v=>setSession(i,{...s,registerLocation:v})} placeholder="As written in register" /></Field>
+                      </TwoCol>
+                      <ThreeCol>
+                        <Field label="OPV Tally"><Inp type="number" value={s.registerTallyOPV} onChange={v=>setSession(i,{...s,registerTallyOPV:v})} placeholder="0" /></Field>
+                        <Field label="Penta Tally"><Inp type="number" value={s.registerTallyPenta} onChange={v=>setSession(i,{...s,registerTallyPenta:v})} placeholder="0" /></Field>
+                        <Field label="Other"><Inp type="number" value={s.registerTallyOther} onChange={v=>setSession(i,{...s,registerTallyOther:v})} placeholder="0" /></Field>
+                      </ThreeCol>
+                      <YN label="Does the register entry match what the team claimed?" value={s.registerMatchesClaim} onChange={v=>setSession(i,{...s,registerMatchesClaim:v})} />
+                    </>}
+                  </>}
+                  <Field label="Register Notes / Observations">
+                    <TA value={s.registerNotes} onChange={v=>setSession(i,{...s,registerNotes:v})} placeholder="e.g. Register found but page for this date blank; tally present but location differs..." rows={2} />
+                  </Field>
+                </div>
+              </div>
+            ))
+          }
+        </div>
+      );
+
+      // ── Step 4: Session Plan ──
+      case 4: return(
+        <div style={{display:"flex",flexDirection:"column",gap:10}}>
+          <SectionHead icon="🗺️" title="Session Plan / Microplan Check" sub="Verify the microplan for each claimed session." />
+          {form.sessions.map((s,i)=>(
+            <div key={i} style={{border:"1.5px solid #e2e8f0",borderRadius:12,overflow:"hidden",marginBottom:8}}>
+              <div style={{background:"#1e3a5f",color:"#fff",padding:"9px 16px",fontWeight:800,fontSize:13}}>
+                Session {i+1} — {s.month} {s.year} · {s.claimedLocation||"—"} · {s.claimedCommunity||"—"}
+              </div>
+              <div style={{padding:14,display:"flex",flexDirection:"column",gap:12}}>
+                <YN label="Was a session plan / microplan found for this session?" value={s.sessionPlanFound} onChange={v=>setSession(i,{...s,sessionPlanFound:v})} />
+                {s.sessionPlanFound==="yes"&&<>
+                  <TwoCol>
+                    <Field label="Date on Session Plan"><Inp type="date" value={s.sessionPlanDate} onChange={v=>setSession(i,{...s,sessionPlanDate:v})} /></Field>
+                    <Field label="Location on Session Plan"><Inp value={s.sessionPlanLocation} onChange={v=>setSession(i,{...s,sessionPlanLocation:v})} placeholder="As written on plan" /></Field>
+                  </TwoCol>
+                  <YN label="Is the session plan signed by the LIO / supervisor?" value={s.sessionPlanSigned} onChange={v=>setSession(i,{...s,sessionPlanSigned:v})} />
+                  <YN label="Does the session plan match what the team claimed?" value={s.sessionPlanMatchesClaim} onChange={v=>setSession(i,{...s,sessionPlanMatchesClaim:v})} />
+                </>}
+                <Field label="Session Plan Notes">
+                  <TA value={s.sessionPlanNotes} onChange={v=>setSession(i,{...s,sessionPlanNotes:v})} placeholder="e.g. Plan present but date was altered; vaccinator name on plan differs from team..." rows={2} />
+                </Field>
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+
+      // ── Step 5: DHIS2 ──
+      case 5: return(
+        <div style={{display:"flex",flexDirection:"column",gap:10}}>
+          <SectionHead icon="💻" title="DHIS2 Data Verification" sub="This is the core purpose of the exercise — sessions claimed but not in DHIS2." />
+          <InfoBox color="#92400e" bg="#fef3c7" border="#fbbf24">
+            <strong>Key question:</strong> Was the data <em>ever entered</em> into DHIS2? If yes — why wasn't it visible? If no — was the session even done?
+          </InfoBox>
+          {form.sessions.map((s,i)=>(
+            <div key={i} style={{border:"1.5px solid #e2e8f0",borderRadius:12,overflow:"hidden",marginBottom:8}}>
+              <div style={{background:"#1e3a5f",color:"#fff",padding:"9px 16px",fontWeight:800,fontSize:13}}>
+                Session {i+1} — {s.month} {s.year} · {s.claimedLocation||"—"}
+              </div>
+              <div style={{padding:14,display:"flex",flexDirection:"column",gap:12}}>
+                <YN label="Is there a DHIS2 entry for this session period and facility?" value={s.dhis2EntryFound} onChange={v=>setSession(i,{...s,dhis2EntryFound:v})} na hint="n/a = data not applicable / facility not on DHIS2" />
+                {s.dhis2EntryFound==="yes"&&<>
+                  <TwoCol>
+                    <Field label="DHIS2 Reporting Period"><Inp value={s.dhis2Period} onChange={v=>setSession(i,{...s,dhis2Period:v})} placeholder="e.g. June 2025 Week 3" /></Field>
+                    <Field label="DHIS2 Org Unit"><Inp value={s.dhis2OrgUnit} onChange={v=>setSession(i,{...s,dhis2OrgUnit:v})} placeholder="As shown in DHIS2" /></Field>
+                  </TwoCol>
+                  <TwoCol>
+                    <Field label="DHIS2 OPV Tally"><Inp type="number" value={s.dhis2TallyOPV} onChange={v=>setSession(i,{...s,dhis2TallyOPV:v})} placeholder="0" /></Field>
+                    <Field label="DHIS2 Penta Tally"><Inp type="number" value={s.dhis2TallyPenta} onChange={v=>setSession(i,{...s,dhis2TallyPenta:v})} placeholder="0" /></Field>
+                  </TwoCol>
+                  <YN label="Does the DHIS2 tally match the register tally?" value={s.dhis2MatchesRegister} onChange={v=>setSession(i,{...s,dhis2MatchesRegister:v})} />
+                </>}
+                {s.dhis2EntryFound==="no"&&<InfoBox color="#991b1b" bg="#fee2e2" border="#fca5a5">❌ No DHIS2 entry found — this is why this facility is being verified.</InfoBox>}
+                <Field label="DHIS2 Notes">
+                  <TA value={s.dhis2Notes} onChange={v=>setSession(i,{...s,dhis2Notes:v})} placeholder="e.g. Data found under a different org unit; OPV entered but Penta missing; entry deleted..." rows={2} />
+                </Field>
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+
+      // ── Step 6: Location ──
+      case 6: return(
+        <div style={{display:"flex",flexDirection:"column",gap:10}}>
+          <SectionHead icon="📍" title="Physical Location Visit" sub="Did the verification team visit the claimed outreach sites?" />
+          <InfoBox>Ask community members, compound heads, or town union leaders to confirm. Record any conflicting accounts.</InfoBox>
+          {form.sessions.map((s,i)=>(
+            <div key={i} style={{border:"1.5px solid #e2e8f0",borderRadius:12,overflow:"hidden",marginBottom:8}}>
+              <div style={{background:"#1e3a5f",color:"#fff",padding:"9px 16px",fontWeight:800,fontSize:13}}>
+                Session {i+1} — {s.month} {s.year} · {s.claimedLocation||"—"} · {s.claimedCommunity||"—"}
+              </div>
+              <div style={{padding:14,display:"flex",flexDirection:"column",gap:12}}>
+                <YN label="Was this location physically visited by the verification team?" value={s.locationVisited} onChange={v=>setSession(i,{...s,locationVisited:v})} na hint="n/a = location too remote / inaccessible today" />
+                {s.locationVisited==="yes"&&<>
+                  <YN label="Does the location / site exist as described?" value={s.locationExists} onChange={v=>setSession(i,{...s,locationExists:v})} />
+                  <YN label="Do community members confirm an outreach was held here?" value={s.communityConfirms} onChange={v=>setSession(i,{...s,communityConfirms:v})} unclear hint="unclear = conflicting accounts received" />
+                </>}
+                <Field label="Location Visit Findings">
+                  <TA value={s.locationFindings} onChange={v=>setSession(i,{...s,locationFindings:v})} placeholder="e.g. Community head confirms session on claimed date; caregiver showed vaccination card matching this outreach. OR: No one in community recalls any outreach at this site..." rows={3} />
+                </Field>
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+
+      // ── Step 7: Verdict ──
+      case 7: return(
+        <div style={{display:"flex",flexDirection:"column",gap:10}}>
+          <SectionHead icon="⚖️" title="Verdict per Session" sub="Based on register + session plan + DHIS2 + location visit." />
+          <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:8}}>
+            {VERDICTS.map(v=><div key={v.value} style={{background:v.bg,border:`2px solid ${v.border}`,borderRadius:10,padding:"10px 6px",textAlign:"center"}}>
+              <div style={{fontSize:22,fontWeight:900,color:v.color}}>{vc[v.value]}</div>
+              <div style={{fontSize:9,fontWeight:800,color:v.color}}>{v.short}</div>
+            </div>)}
+          </div>
+          {form.sessions.map((s,i)=>{
+            const vd=VERDICTS.find(v=>v.value===s.verdict);
+            return(
+              <div key={i} style={{border:`2px solid ${vd?.border||"#e2e8f0"}`,borderRadius:12,overflow:"hidden",marginBottom:10}}>
+                <div style={{background:vd?.color||"#1e3a5f",color:"#fff",padding:"9px 16px",fontWeight:800,fontSize:13,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                  <span>Session {i+1} — {s.month} {s.year} · {s.claimedLocation||"—"}</span>
+                  {vd&&<span style={{background:"rgba(255,255,255,0.2)",padding:"2px 12px",borderRadius:20,fontSize:11,fontWeight:800}}>{vd.label}</span>}
+                </div>
+                <div style={{padding:14,display:"flex",flexDirection:"column",gap:12}}>
+                  {/* Evidence mini-summary */}
+                  <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:6}}>
+                    {[["📖 Register",s.registerEntryFound],["🗺️ Plan",s.sessionPlanFound],["💻 DHIS2",s.dhis2EntryFound],["📍 Community",s.communityConfirms]]
+                      .map(([l,v])=>{
+                        const c=v==="yes"?"#16a34a":v==="no"?"#dc2626":"#94a3b8";
+                        const bg=v==="yes"?"#dcfce7":v==="no"?"#fee2e2":"#f1f5f9";
+                        return<div key={l} style={{background:bg,borderRadius:8,padding:"7px 4px",textAlign:"center"}}>
+                          <div style={{fontSize:10,color:c,fontWeight:700}}>{l}</div>
+                          <div style={{fontSize:11,fontWeight:800,color:c,marginTop:2}}>{v?.toUpperCase()||"—"}</div>
+                        </div>;
+                      })}
+                  </div>
+                  {/* Verdict buttons */}
+                  <Field label="Verdict" req>
+                    <div style={{display:"flex",flexDirection:"column",gap:7}}>
+                      {VERDICTS.map(opt=>(
+                        <button key={opt.value} onClick={()=>setSession(i,{...s,verdict:opt.value})}
+                          style={{textAlign:"left",padding:"10px 14px",borderRadius:10,border:`2px solid ${s.verdict===opt.value?opt.color:"#e2e8f0"}`,cursor:"pointer",background:s.verdict===opt.value?opt.bg:"#fff"}}>
+                          <div style={{fontWeight:800,fontSize:13,color:s.verdict===opt.value?opt.color:"#374151"}}>{opt.label}</div>
+                          <div style={{fontSize:12,color:"#64748b",marginTop:2}}>{opt.desc}</div>
+                        </button>
+                      ))}
+                    </div>
+                  </Field>
+                  {(s.verdict==="partial"||s.verdict==="not_done"||s.verdict==="inconclusive")&&(
+                    <Field label="Discrepancy Reason(s) — tick all that apply">
+                      <div style={{display:"flex",flexDirection:"column",gap:5}}>
+                        {DISCREPANCY_REASONS.map(d=>{
+                          const sel=s.discrepancyReasons.includes(d);
+                          return<label key={d} style={{display:"flex",alignItems:"flex-start",gap:8,fontSize:13,cursor:"pointer",padding:"6px 10px",borderRadius:8,background:sel?"#fef9c3":"#f8fafc",border:`1px solid ${sel?"#fbbf24":"#e2e8f0"}`}}>
+                            <input type="checkbox" checked={sel} style={{marginTop:2}}
+                              onChange={()=>{const arr=sel?s.discrepancyReasons.filter(x=>x!==d):[...s.discrepancyReasons,d];setSession(i,{...s,discrepancyReasons:arr});}} />{d}
+                          </label>;
+                        })}
+                      </div>
+                    </Field>
+                  )}
+                  {s.discrepancyReasons.includes("Other (specify below)")&&(
+                    <Field label="Specify Other Reason"><Inp value={s.otherReason} onChange={v=>setSession(i,{...s,otherReason:v})} placeholder="Describe..." /></Field>
+                  )}
+                  <Field label="Verifier Notes for this Session">
+                    <TA value={s.verifierNotes} onChange={v=>setSession(i,{...s,verifierNotes:v})} rows={3}
+                      placeholder="Summarise what you found across all four checks. What does the evidence say?" />
+                  </Field>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      );
+
+      // ── Step 8: Submit ──
+      case 8: return(
+        <div style={{display:"flex",flexDirection:"column",gap:14}}>
+          <SectionHead icon="📤" title="Overall Findings & Submit" sub="Summarise across all sessions, then generate your report." />
+          <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:8}}>
+            {VERDICTS.map(v=><div key={v.value} style={{background:v.bg,border:`2px solid ${v.border}`,borderRadius:10,padding:"12px 6px",textAlign:"center"}}>
+              <div style={{fontSize:24,fontWeight:900,color:v.color}}>{vc[v.value]}</div>
+              <div style={{fontSize:10,fontWeight:800,color:v.color}}>{v.short}</div>
+            </div>)}
+          </div>
+          {vc.pending>0&&<InfoBox color="#92400e" bg="#fef3c7" border="#fbbf24">⚠️ {vc.pending} session(s) still have no verdict. Go back to Step 8 to complete them.</InfoBox>}
+
+          {/* Facility snapshot */}
+          <div style={{background:"#f8fafc",border:"1px solid #e2e8f0",borderRadius:10,padding:14,fontSize:13,display:"flex",flexDirection:"column",gap:7}}>
+            {[["Verifier",form.verifierName],["LGA",form.lga],["Facility",form.facilityName],["Period",`${form.periodMonths.join(", ")} ${form.periodYear}`],["Sessions Expected",form.totalSessionsExpected],["Sessions Claimed",`${form.totalSessionsClaimed} — ${form.monthsClaimed||"months not specified"}`]].map(([k,v])=>(
+              <div key={k} style={{display:"flex",justifyContent:"space-between"}}>
+                <span style={{color:"#64748b"}}>{k}</span>
+                <strong style={{color:v?"#1e293b":"#dc2626"}}>{v||"⚠ Not filled"}</strong>
+              </div>
+            ))}
+          </div>
+
+          <Field label="Overall Findings / Summary" req>
+            <TA value={form.overallFindings} onChange={v=>set("overallFindings",v)} rows={4}
+              placeholder="Summarise the overall picture at this facility. Is this a data entry problem, a genuine non-performance, or a mixture? What is the pattern across sessions?" />
+          </Field>
+          <Field label="Recommended Action">
+            <TA value={form.recommendedAction} onChange={v=>set("recommendedAction",v)} rows={3}
+              placeholder="e.g. LIO to ensure DHIS2 entry within 48 hrs; facility sanction recommended; sessions must be repeated; escalate to SIO; refer to NPHCDA..." />
+          </Field>
+          <Field label="Follow-up Date (if required)">
+            <Inp type="date" value={form.followUpDate} onChange={v=>set("followUpDate",v)} />
+          </Field>
+
+          <label style={{display:"flex",alignItems:"flex-start",gap:10,padding:12,background:"#fefce8",border:"1.5px solid #fde68a",borderRadius:8,cursor:"pointer",fontSize:13,color:"#713f12"}}>
+            <input type="checkbox" checked={form.supervisorDeclaration} style={{marginTop:2}}
+              onChange={e=>set("supervisorDeclaration",e.target.checked)} />
+            I certify that the findings documented in this report are based on direct review of facility records, session plans, DHIS2 data, and physical location visits conducted on {form.verificationDate}.
+          </label>
+
+          <button onClick={()=>setSubmitted(true)}
+            disabled={!form.supervisorDeclaration||!form.verifierName||!form.lga||!form.facilityName||!form.overallFindings}
+            style={{width:"100%",padding:14,background:(!form.supervisorDeclaration||!form.verifierName||!form.lga||!form.facilityName||!form.overallFindings)?"#94a3b8":"#003f7f",color:"#fff",border:"none",borderRadius:10,fontSize:15,fontWeight:800,cursor:(!form.supervisorDeclaration||!form.verifierName||!form.lga||!form.facilityName||!form.overallFindings)?"not-allowed":"pointer"}}>
+            Generate Verification Report
+          </button>
+          {(!form.verifierName||!form.lga||!form.facilityName)&&<p style={{fontSize:12,color:"#dc2626",textAlign:"center",margin:0}}>⚠ Complete required fields in Steps 1 & 2 before submitting.</p>}
+        </div>
+      );
+      default: return null;
+    }
+  };
+
+  // ── SHELL ────────────────────────────────────────────────────────────────────
+  return(
+    <div style={{fontFamily:"'Segoe UI',system-ui,sans-serif",background:"#f0f4f8",maxWidth:700,margin:"0 auto",minHeight:"100vh"}}>
+      {/* Header */}
+      <div style={{background:"linear-gradient(135deg,#003f7f,#0066cc)",color:"#fff",padding:"16px 20px 12px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+        <div>
+          <div style={{fontSize:10,fontWeight:800,letterSpacing:2,background:"#fbbf24",color:"#713f12",display:"inline-block",padding:"2px 10px",borderRadius:20,marginBottom:7}}>RSPHCMB · STATE IMMUNIZATION OFFICE</div>
+          <h1 style={{fontSize:17,fontWeight:800,margin:"0 0 2px"}}>Outreach Verification Tool</h1>
+          <p style={{fontSize:11,opacity:0.8,margin:0}}>UNICEF-Supported Sessions · Facility Records Audit · Rivers State</p>
+        </div>
+        <button onClick={()=>{setView("dashboard");loadDashboard();}}
+          style={{padding:"8px 14px",background:"rgba(255,255,255,0.15)",color:"#fff",border:"1.5px solid rgba(255,255,255,0.35)",borderRadius:8,fontSize:12,fontWeight:700,cursor:"pointer",whiteSpace:"nowrap"}}>
+          📊 Dashboard
+        </button>
+      </div>
+
+      {/* Stepper */}
+      <div style={{background:"#fff",padding:"12px 10px 0",borderBottom:"1px solid #e2e8f0"}}>
+        <div style={{display:"flex",justifyContent:"space-between",gap:2}}>
+          {STEPS.map(st=>(
+            <button key={st.id} onClick={()=>setStep(st.id)}
+              style={{display:"flex",flexDirection:"column",alignItems:"center",gap:3,padding:"4px 4px",border:"none",background:"transparent",cursor:"pointer",flexShrink:0}}>
+              <div style={{width:30,height:30,borderRadius:"50%",display:"flex",alignItems:"center",justifyContent:"center",
+                background:step===st.id?"#003f7f":step>st.id?"#16a34a":"#e2e8f0",
+                color:step>=st.id?"#fff":"#64748b",fontSize:step>st.id?13:14,fontWeight:800}}>
+                {step>st.id?"✓":st.icon}
+              </div>
+              <span style={{fontSize:9,fontWeight:700,color:step===st.id?"#003f7f":"#94a3b8",whiteSpace:"nowrap"}}>{st.label}</span>
+            </button>
+          ))}
+        </div>
+        <div style={{height:3,background:"#e2e8f0",marginTop:10}}>
+          <div style={{height:"100%",background:"#003f7f",width:`${((step+1)/STEPS.length)*100}%`,transition:"width 0.3s"}}/>
+        </div>
+      </div>
+
+      <div style={{padding:16}}>{renderStep()}</div>
+
+      <div style={{display:"flex",gap:10,padding:"0 16px 28px"}}>
+        {step>0&&<button onClick={()=>setStep(s=>s-1)} style={{flex:1,padding:12,background:"#f1f5f9",color:"#374151",border:"none",borderRadius:10,fontSize:14,fontWeight:700,cursor:"pointer"}}>← Back</button>}
+        {step<STEPS.length-1&&<button onClick={()=>setStep(s=>s+1)} style={{flex:2,padding:12,background:"#003f7f",color:"#fff",border:"none",borderRadius:10,fontSize:14,fontWeight:700,cursor:"pointer"}}>Next →</button>}
+      </div>
+    </div>
+  );
+}
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
