@@ -198,6 +198,14 @@ function App() {
   const [dashData,setDashData] = useState([]);
   const [dashLoading,setDashLoading] = useState(false);
   const [dashError,setDashError] = useState("");
+  const [dashUnlocked,setDashUnlocked] = useState(false);
+  const [dashPwInput,setDashPwInput] = useState("");
+  const [dashPwError,setDashPwError] = useState(false);
+  const DASH_PASSWORD = "SIO-Rivers2025";
+  const tryUnlock = () => {
+    if(dashPwInput === DASH_PASSWORD){ setDashUnlocked(true); setDashPwError(false); loadDashboard(); }
+    else { setDashPwError(true); setDashPwInput(""); }
+  };
 
   const set = (k,v) => setForm(f=>({...f,[k]:v}));
   const setSession = (i,val) => { const s=[...form.sessions]; s[i]=val; setForm(f=>({...f,sessions:s})); };
@@ -277,6 +285,32 @@ function App() {
   };
 
   // ── DASHBOARD VIEW ──────────────────────────────────────────────────────────
+  if(view==="dashboard" && !dashUnlocked) {
+    return(
+      <div style={{fontFamily:"'Segoe UI',system-ui,sans-serif",background:"#003F7F",minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center"}}>
+        <div style={{background:"#fff",borderRadius:16,padding:36,width:340,textAlign:"center",boxShadow:"0 20px 60px rgba(0,0,0,0.3)"}}>
+          <div style={{fontSize:48,marginBottom:12}}>🔒</div>
+          <div style={{fontSize:11,fontWeight:800,letterSpacing:2,background:"#fbbf24",color:"#713f12",display:"inline-block",padding:"3px 12px",borderRadius:20,marginBottom:14}}>SIO ACCESS ONLY</div>
+          <h2 style={{fontSize:20,fontWeight:800,color:"#003F7F",margin:"0 0 6px"}}>Dashboard Login</h2>
+          <p style={{fontSize:13,color:"#64748b",marginBottom:22}}>This dashboard is restricted to the State Immunization Officer only.</p>
+          <input
+            type="password" value={dashPwInput} placeholder="Enter dashboard password"
+            onChange={e=>setDashPwInput(e.target.value)}
+            onKeyDown={e=>e.key==="Enter"&&tryUnlock()}
+            style={{width:"100%",padding:"10px 14px",border:`2px solid ${dashPwError?"#dc2626":"#cbd5e1"}`,borderRadius:8,fontSize:14,outline:"none",marginBottom:8,textAlign:"center"}}
+          />
+          {dashPwError && <p style={{fontSize:12,color:"#dc2626",marginBottom:8,fontWeight:700}}>❌ Incorrect password. Try again.</p>}
+          <button onClick={tryUnlock} style={{width:"100%",padding:12,background:"#003F7F",color:"#fff",border:"none",borderRadius:10,fontSize:14,fontWeight:800,cursor:"pointer",marginBottom:10}}>
+            🔓 Unlock Dashboard
+          </button>
+          <button onClick={()=>setView("form")} style={{width:"100%",padding:10,background:"#f1f5f9",color:"#374151",border:"none",borderRadius:10,fontSize:13,fontWeight:700,cursor:"pointer"}}>
+            ← Back to Verification Form
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if(view==="dashboard") {
     const totFacilities = dashData.length;
     const byV = {confirmed:0,partial:0,not_done:0,inconclusive:0};
