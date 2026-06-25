@@ -74,7 +74,7 @@ const STEPS = [
   { id:3, icon:"📖",   label:"Register"  },
   { id:4, icon:"🗺️",   label:"Plan"      },
   { id:5, icon:"💻",   label:"DHIS2"     },
-  { id:6, icon:"📍",   label:"Location"  },
+  { id:6, icon:"📞",   label:"Call"      },
   { id:7, icon:"⚖️",   label:"Verdict"   },
   { id:8, icon:"📤",   label:"Submit"    },
 ];
@@ -82,17 +82,16 @@ const STEPS = [
 const BLANK_SESSION = (month="", year="2025") => ({
   month, year,
   claimedLocation:"", claimedCommunity:"",
-  vaccinesReported:[],
   registerFound:null, registerEntryFound:null,
   registerDate:"", registerLocation:"",
-  registerTallyOPV:"", registerTallyPenta:"", registerTallyOther:"",
+  registerTotalVaccinated:"",
   registerMatchesClaim:null, registerNotes:"",
   sessionPlanFound:null, sessionPlanDate:"", sessionPlanLocation:"",
   sessionPlanSigned:null, sessionPlanMatchesClaim:null, sessionPlanNotes:"",
   dhis2EntryFound:null, dhis2Period:"", dhis2OrgUnit:"",
-  dhis2TallyOPV:"", dhis2TallyPenta:"",
-  dhis2MatchesRegister:null, dhis2Notes:"",
-  locationVisited:null, locationExists:null, communityConfirms:null, locationFindings:"",
+  dhis2OutreachPlanMatches:null, dhis2Notes:"",
+  settlementCalled:null, settlementContactName:"", settlementContactPhone:"",
+  settlementConfirms:null, settlementCallNotes:"",
   verdict:"", discrepancyReasons:[], otherReason:"", verifierNotes:"",
 });
 
@@ -100,12 +99,13 @@ const BLANK_FORM = {
   verifierName:"", verifierRole:"",
   verificationDate: new Date().toISOString().split("T")[0],
   verificationTeam:"",
-  lga:"", facilityName:"", facilityType:"", facilityCode:"",
-  lioName:"", lioPhone:"", facilityFocalPerson:"",
+  lga:"", facilityName:"", facilityType:"",
+  lioName:"", lioPhone:"", rifpName:"", rifpPhone:"",
   periodMonths:[], periodYear:"2025",
   totalSessionsExpected:"", totalSessionsClaimed:"", monthsClaimed:"",
   sessions:[],
   overallFindings:"", recommendedAction:"", followUpDate:"",
+  rifpSignoffName:"", rifpSignoffPhone:"",
   supervisorDeclaration:false,
 };
 
@@ -248,10 +248,10 @@ function App() {
         lga: form.lga,
         facility_name: form.facilityName,
         facility_type: form.facilityType,
-        facility_code: form.facilityCode,
         lio_name: form.lioName,
         lio_phone: form.lioPhone,
-        facility_focal_person: form.facilityFocalPerson,
+        rifp_name: form.rifpName,
+        rifp_phone: form.rifpPhone,
         period_months: form.periodMonths.join(", "),
         period_year: form.periodYear,
         total_sessions_expected: parseInt(form.totalSessionsExpected)||null,
@@ -265,6 +265,8 @@ function App() {
         overall_findings: form.overallFindings,
         recommended_action: form.recommendedAction,
         follow_up_date: form.followUpDate||null,
+        rifp_signoff_name: form.rifpSignoffName,
+        rifp_signoff_phone: form.rifpSignoffPhone,
       };
       await sbFetch("outreach_verifications","POST",payload);
       setSaveStatus("success");
@@ -493,9 +495,9 @@ function App() {
               ["Verifier",form.verifierName],["Role",form.verifierRole],
               ["Verification Date",form.verificationDate],["Team",form.verificationTeam],
               ["LGA",form.lga],["Facility",form.facilityName],
-              ["Facility Type",form.facilityType],["Facility Code",form.facilityCode],
+              ["Facility Type",form.facilityType],
               ["LIO",form.lioName],["LIO Phone",form.lioPhone],
-              ["Focal Person",form.facilityFocalPerson],
+              ["RI Focal Person (RIFP)",form.rifpName],["RIFP Phone",form.rifpPhone],
               ["Period",`${form.periodMonths.join(", ")} ${form.periodYear}`],
               ["Sessions Expected",form.totalSessionsExpected],
               ["Sessions Claimed",`${form.totalSessionsClaimed}${form.monthsClaimed?" ("+form.monthsClaimed+")":""}`],
@@ -512,12 +514,11 @@ function App() {
             const vd=VERDICTS.find(v=>v.value===s.verdict);
             const rows=[
               ["Claimed Community",s.claimedCommunity],
-              ["Vaccines Claimed",s.vaccinesReported.join(", ")||"—"],
               ["──",""],
               ["Register Found?",s.registerFound?.toUpperCase()],
               ["Register Entry?",s.registerEntryFound?.toUpperCase()],
               ["Register Date",s.registerDate],["Register Location",s.registerLocation],
-              ["OPV Tally (Register)",s.registerTallyOPV],["Penta Tally (Register)",s.registerTallyPenta],
+              ["Total Vaccinated (Register)",s.registerTotalVaccinated],
               ["Register Matches Claim?",s.registerMatchesClaim?.toUpperCase()],
               ["Register Notes",s.registerNotes],
               ["──",""],
@@ -529,14 +530,13 @@ function App() {
               ["──",""],
               ["DHIS2 Entry?",s.dhis2EntryFound?.toUpperCase()],
               ["DHIS2 Period",s.dhis2Period],["DHIS2 Org Unit",s.dhis2OrgUnit],
-              ["DHIS2 OPV Tally",s.dhis2TallyOPV],["DHIS2 Penta Tally",s.dhis2TallyPenta],
-              ["DHIS2 Matches Register?",s.dhis2MatchesRegister?.toUpperCase()],
+              ["DHIS2 Outreach Plan Matches Facility Plan?",s.dhis2OutreachPlanMatches?.toUpperCase()],
               ["DHIS2 Notes",s.dhis2Notes],
               ["──",""],
-              ["Location Visited?",s.locationVisited?.toUpperCase()],
-              ["Location Exists?",s.locationExists?.toUpperCase()],
-              ["Community Confirms?",s.communityConfirms?.toUpperCase()],
-              ["Location Findings",s.locationFindings],
+              ["Settlement Called?",s.settlementCalled?.toUpperCase()],
+              ["Contact Person",s.settlementContactName],["Contact Phone",s.settlementContactPhone],
+              ["Settlement Confirms Outreach?",s.settlementConfirms?.toUpperCase()],
+              ["Call Notes",s.settlementCallNotes],
               ["──",""],
               ["Discrepancy Reasons",s.discrepancyReasons.join("; ")||"—"],
               ["Other Reason",s.otherReason],
@@ -575,10 +575,25 @@ function App() {
               </div>
             </div>
           )}
+          {/* RIFP Signoff */}
+          <div style={{border:"2px solid #0066cc",borderRadius:10,overflow:"hidden"}}>
+            <div style={{background:"#003f7f",color:"#fff",padding:"8px 14px",fontSize:13,fontWeight:800}}>RI FOCAL PERSON (RIFP) SIGN-OFF</div>
+            <div style={{padding:14,fontSize:13,display:"flex",flexDirection:"column",gap:6}}>
+              <p style={{margin:0,color:"#374151"}}>I confirm that the above verification was conducted at our facility and the findings are acknowledged.</p>
+              <div style={{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:12,marginTop:12}}>
+                <span>RIFP Name: <strong>{form.rifpSignoffName||"_______________________________"}</strong></span>
+                <span>Phone: <strong>{form.rifpSignoffPhone||"_______________"}</strong></span>
+              </div>
+              <div style={{marginTop:16,paddingTop:8,borderTop:"1px solid #e2e8f0",display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:12}}>
+                <span>Signature: _______________________________</span>
+                <span>Date: _______________</span>
+              </div>
+            </div>
+          </div>
 
           {/* Signature */}
           <div style={{border:"1.5px solid #cbd5e1",borderRadius:10,padding:16}}>
-            <p style={{fontSize:13,color:"#374151",margin:"0 0 20px"}}>I certify that the above findings are based on direct review of facility records, session plans, DHIS2 data, and physical location visits conducted on {form.verificationDate}.</p>
+            <p style={{fontSize:13,color:"#374151",margin:"0 0 20px"}}>I certify that the above findings are based on direct review of facility records, session plans, DHIS2 data, and settlement calls conducted on {form.verificationDate}.</p>
             <div style={{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:12,paddingTop:8,borderTop:"1px solid #e2e8f0",fontSize:13,color:"#374151"}}>
               <span>Signature: _________________________________</span>
               <span>Date: _______________</span>
@@ -614,17 +629,19 @@ function App() {
           <SectionHead icon="🏥" title="Facility & LGA Details" sub="Which facility are you auditing today?" />
           <Field label="LGA" req><Sel value={form.lga} onChange={v=>set("lga",v)} options={LGAS} /></Field>
           <Field label="Facility Name" req><Inp value={form.facilityName} onChange={v=>set("facilityName",v)} placeholder="e.g. Ogu PHC / Ngo Cottage Hospital" /></Field>
-          <TwoCol>
-            <Field label="Facility Type"><Sel value={form.facilityType} onChange={v=>set("facilityType",v)} options={FACILITY_TYPES} /></Field>
-            <Field label="DHIS2 / Facility Code" hint="As shown on DHIS2"><Inp value={form.facilityCode} onChange={v=>set("facilityCode",v)} placeholder="Optional" /></Field>
-          </TwoCol>
+          <Field label="Facility Type"><Sel value={form.facilityType} onChange={v=>set("facilityType",v)} options={FACILITY_TYPES} /></Field>
           <TwoCol>
             <Field label="LIO Name"><Inp value={form.lioName} onChange={v=>set("lioName",v)} placeholder="LIO for this LGA" /></Field>
             <Field label="LIO Phone"><Inp value={form.lioPhone} onChange={v=>set("lioPhone",v)} type="tel" /></Field>
           </TwoCol>
-          <Field label="Facility Staff / Focal Person Present" hint="Name and designation of person who provided records">
-            <Inp value={form.facilityFocalPerson} onChange={v=>set("facilityFocalPerson",v)} placeholder="e.g. Nurse-in-Charge, Records Officer" />
-          </Field>
+          <TwoCol>
+            <Field label="RI Focal Person (RIFP) Name" req hint="Person responsible for RI at this facility">
+              <Inp value={form.rifpName} onChange={v=>set("rifpName",v)} placeholder="Full name of RIFP" />
+            </Field>
+            <Field label="RIFP Phone" req>
+              <Inp value={form.rifpPhone} onChange={v=>set("rifpPhone",v)} type="tel" placeholder="RIFP phone number" />
+            </Field>
+          </TwoCol>
         </div>
       );
 
@@ -701,15 +718,6 @@ function App() {
                     <Field label="Claimed Site"><Inp value={s.claimedLocation} onChange={v=>setSession(i,{...s,claimedLocation:v})} placeholder="Site / location name" /></Field>
                     <Field label="Claimed Community"><Inp value={s.claimedCommunity} onChange={v=>setSession(i,{...s,claimedCommunity:v})} placeholder="Village / community" /></Field>
                   </TwoCol>
-                  <Field label="Vaccines Reported by Team">
-                    <div style={{display:"flex",flexWrap:"wrap",gap:5}}>
-                      {VACCINES.map(v=>{
-                        const sel=s.vaccinesReported.includes(v);
-                        return<button key={v} onClick={()=>{const arr=sel?s.vaccinesReported.filter(x=>x!==v):[...s.vaccinesReported,v];setSession(i,{...s,vaccinesReported:arr});}}
-                          style={{padding:"4px 9px",borderRadius:20,border:`1.5px solid ${sel?"#16a34a":"#cbd5e1"}`,fontSize:11,fontWeight:700,cursor:"pointer",background:sel?"#dcfce7":"#fff",color:sel?"#166534":"#64748b"}}>{v}</button>;
-                      })}
-                    </div>
-                  </Field>
                   <Divider label="REGISTER CHECK" />
                   <YN label="Was the outreach / child health register found at the facility?" value={s.registerFound} onChange={v=>setSession(i,{...s,registerFound:v})} />
                   {s.registerFound==="yes"&&<>
@@ -719,11 +727,9 @@ function App() {
                         <Field label="Date in Register"><Inp type="date" value={s.registerDate} onChange={v=>setSession(i,{...s,registerDate:v})} /></Field>
                         <Field label="Location in Register"><Inp value={s.registerLocation} onChange={v=>setSession(i,{...s,registerLocation:v})} placeholder="As written in register" /></Field>
                       </TwoCol>
-                      <ThreeCol>
-                        <Field label="OPV Tally"><Inp type="number" value={s.registerTallyOPV} onChange={v=>setSession(i,{...s,registerTallyOPV:v})} placeholder="0" /></Field>
-                        <Field label="Penta Tally"><Inp type="number" value={s.registerTallyPenta} onChange={v=>setSession(i,{...s,registerTallyPenta:v})} placeholder="0" /></Field>
-                        <Field label="Other"><Inp type="number" value={s.registerTallyOther} onChange={v=>setSession(i,{...s,registerTallyOther:v})} placeholder="0" /></Field>
-                      </ThreeCol>
+                      <Field label="Total Children Vaccinated (as in register)">
+                        <Inp type="number" value={s.registerTotalVaccinated} onChange={v=>setSession(i,{...s,registerTotalVaccinated:v})} placeholder="Total count from register" />
+                      </Field>
                       <YN label="Does the register entry match what the team claimed?" value={s.registerMatchesClaim} onChange={v=>setSession(i,{...s,registerMatchesClaim:v})} />
                     </>}
                   </>}
@@ -770,7 +776,7 @@ function App() {
         <div style={{display:"flex",flexDirection:"column",gap:10}}>
           <SectionHead icon="💻" title="DHIS2 Data Verification" sub="This is the core purpose of the exercise — sessions claimed but not in DHIS2." />
           <InfoBox color="#92400e" bg="#fef3c7" border="#fbbf24">
-            <strong>Key question:</strong> Was the data <em>ever entered</em> into DHIS2? If yes — why wasn't it visible? If no — was the session even done?
+            <strong>Key question:</strong> Is there a DHIS2 entry for this session? If yes — does the outreach plan on DHIS2 match the outreach plan found at the facility?
           </InfoBox>
           {form.sessions.map((s,i)=>(
             <div key={i} style={{border:"1.5px solid #e2e8f0",borderRadius:12,overflow:"hidden",marginBottom:8}}>
@@ -778,21 +784,21 @@ function App() {
                 Session {i+1} — {s.month} {s.year} · {s.claimedLocation||"—"}
               </div>
               <div style={{padding:14,display:"flex",flexDirection:"column",gap:12}}>
-                <YN label="Is there a DHIS2 entry for this session period and facility?" value={s.dhis2EntryFound} onChange={v=>setSession(i,{...s,dhis2EntryFound:v})} na hint="n/a = data not applicable / facility not on DHIS2" />
+                <YN label="Is there a DHIS2 entry for this session period and facility?" value={s.dhis2EntryFound} onChange={v=>setSession(i,{...s,dhis2EntryFound:v})} na hint="n/a = facility not yet on DHIS2" />
                 {s.dhis2EntryFound==="yes"&&<>
                   <TwoCol>
                     <Field label="DHIS2 Reporting Period"><Inp value={s.dhis2Period} onChange={v=>setSession(i,{...s,dhis2Period:v})} placeholder="e.g. June 2025 Week 3" /></Field>
                     <Field label="DHIS2 Org Unit"><Inp value={s.dhis2OrgUnit} onChange={v=>setSession(i,{...s,dhis2OrgUnit:v})} placeholder="As shown in DHIS2" /></Field>
                   </TwoCol>
-                  <TwoCol>
-                    <Field label="DHIS2 OPV Tally"><Inp type="number" value={s.dhis2TallyOPV} onChange={v=>setSession(i,{...s,dhis2TallyOPV:v})} placeholder="0" /></Field>
-                    <Field label="DHIS2 Penta Tally"><Inp type="number" value={s.dhis2TallyPenta} onChange={v=>setSession(i,{...s,dhis2TallyPenta:v})} placeholder="0" /></Field>
-                  </TwoCol>
-                  <YN label="Does the DHIS2 tally match the register tally?" value={s.dhis2MatchesRegister} onChange={v=>setSession(i,{...s,dhis2MatchesRegister:v})} />
+                  <YN label="Does the outreach plan on DHIS2 match the outreach plan at the facility?" value={s.dhis2OutreachPlanMatches} onChange={v=>setSession(i,{...s,dhis2OutreachPlanMatches:v})}
+                    hint="Compare: session dates, locations, and communities listed on DHIS2 vs the physical session plan at the facility" />
+                  {s.dhis2OutreachPlanMatches==="no"&&(
+                    <InfoBox color="#92400e" bg="#fef3c7" border="#fbbf24">⚠️ Plans do not match — document the specific differences in the notes below.</InfoBox>
+                  )}
                 </>}
                 {s.dhis2EntryFound==="no"&&<InfoBox color="#991b1b" bg="#fee2e2" border="#fca5a5">❌ No DHIS2 entry found — this is why this facility is being verified.</InfoBox>}
                 <Field label="DHIS2 Notes">
-                  <TA value={s.dhis2Notes} onChange={v=>setSession(i,{...s,dhis2Notes:v})} placeholder="e.g. Data found under a different org unit; OPV entered but Penta missing; entry deleted..." rows={2} />
+                  <TA value={s.dhis2Notes} onChange={v=>setSession(i,{...s,dhis2Notes:v})} placeholder="e.g. DHIS2 plan shows Location A but facility plan shows Location B; dates differ by one week; DHIS2 entry under different org unit..." rows={2} />
                 </Field>
               </div>
             </div>
@@ -800,24 +806,31 @@ function App() {
         </div>
       );
 
-      // ── Step 6: Location ──
+      // ── Step 6: Settlement Call ──
       case 6: return(
         <div style={{display:"flex",flexDirection:"column",gap:10}}>
-          <SectionHead icon="📍" title="Physical Location Visit" sub="Did the verification team visit the claimed outreach sites?" />
-          <InfoBox>Ask community members, compound heads, or town union leaders to confirm. Record any conflicting accounts.</InfoBox>
+          <SectionHead icon="📞" title="Settlement / Community Call" sub="Call the settlement to confirm if the outreach was conducted." />
+          <InfoBox>Call a community leader, compound head, women's leader, or any known contact in the claimed settlement. Ask if they recall an outreach vaccination session at the stated location and date.</InfoBox>
           {form.sessions.map((s,i)=>(
             <div key={i} style={{border:"1.5px solid #e2e8f0",borderRadius:12,overflow:"hidden",marginBottom:8}}>
               <div style={{background:"#1e3a5f",color:"#fff",padding:"9px 16px",fontWeight:800,fontSize:13}}>
                 Session {i+1} — {s.month} {s.year} · {s.claimedLocation||"—"} · {s.claimedCommunity||"—"}
               </div>
               <div style={{padding:14,display:"flex",flexDirection:"column",gap:12}}>
-                <YN label="Was this location physically visited by the verification team?" value={s.locationVisited} onChange={v=>setSession(i,{...s,locationVisited:v})} na hint="n/a = location too remote / inaccessible today" />
-                {s.locationVisited==="yes"&&<>
-                  <YN label="Does the location / site exist as described?" value={s.locationExists} onChange={v=>setSession(i,{...s,locationExists:v})} />
-                  <YN label="Do community members confirm an outreach was held here?" value={s.communityConfirms} onChange={v=>setSession(i,{...s,communityConfirms:v})} unclear hint="unclear = conflicting accounts received" />
+                <YN label="Was the settlement / community called?" value={s.settlementCalled} onChange={v=>setSession(i,{...s,settlementCalled:v})} na hint="n/a = no contact number available for this community" />
+                {s.settlementCalled==="yes"&&<>
+                  <TwoCol>
+                    <Field label="Name of Person Called" hint="Compound head, women's leader, town union, etc.">
+                      <Inp value={s.settlementContactName} onChange={v=>setSession(i,{...s,settlementContactName:v})} placeholder="Full name and role" />
+                    </Field>
+                    <Field label="Phone Number Called">
+                      <Inp value={s.settlementContactPhone} onChange={v=>setSession(i,{...s,settlementContactPhone:v})} type="tel" placeholder="Phone number" />
+                    </Field>
+                  </TwoCol>
+                  <YN label="Does the community contact confirm the outreach was conducted?" value={s.settlementConfirms} onChange={v=>setSession(i,{...s,settlementConfirms:v})} unclear hint="unclear = contact was unsure or gave conflicting information" />
                 </>}
-                <Field label="Location Visit Findings">
-                  <TA value={s.locationFindings} onChange={v=>setSession(i,{...s,locationFindings:v})} placeholder="e.g. Community head confirms session on claimed date; caregiver showed vaccination card matching this outreach. OR: No one in community recalls any outreach at this site..." rows={3} />
+                <Field label="Call Notes / Findings">
+                  <TA value={s.settlementCallNotes} onChange={v=>setSession(i,{...s,settlementCallNotes:v})} placeholder="e.g. Called compound head — confirmed session held on claimed date, about 30 children vaccinated. OR: Contact said no outreach ever came to that community in that month..." rows={3} />
                 </Field>
               </div>
             </div>
@@ -828,7 +841,7 @@ function App() {
       // ── Step 7: Verdict ──
       case 7: return(
         <div style={{display:"flex",flexDirection:"column",gap:10}}>
-          <SectionHead icon="⚖️" title="Verdict per Session" sub="Based on register + session plan + DHIS2 + location visit." />
+          <SectionHead icon="⚖️" title="Verdict per Session" sub="Based on register + session plan + DHIS2 + settlement call." />
           <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:8}}>
             {VERDICTS.map(v=><div key={v.value} style={{background:v.bg,border:`2px solid ${v.border}`,borderRadius:10,padding:"10px 6px",textAlign:"center"}}>
               <div style={{fontSize:22,fontWeight:900,color:v.color}}>{vc[v.value]}</div>
@@ -846,7 +859,7 @@ function App() {
                 <div style={{padding:14,display:"flex",flexDirection:"column",gap:12}}>
                   {/* Evidence mini-summary */}
                   <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:6}}>
-                    {[["📖 Register",s.registerEntryFound],["🗺️ Plan",s.sessionPlanFound],["💻 DHIS2",s.dhis2EntryFound],["📍 Community",s.communityConfirms]]
+                    {[["📖 Register",s.registerEntryFound],["🗺️ Plan",s.sessionPlanFound],["💻 DHIS2",s.dhis2EntryFound],["📞 Settlement",s.settlementConfirms]]
                       .map(([l,v])=>{
                         const c=v==="yes"?"#16a34a":v==="no"?"#dc2626":"#94a3b8";
                         const bg=v==="yes"?"#dcfce7":v==="no"?"#fee2e2":"#f1f5f9";
@@ -929,15 +942,28 @@ function App() {
             <Inp type="date" value={form.followUpDate} onChange={v=>set("followUpDate",v)} />
           </Field>
 
+          <Divider label="RI FOCAL PERSON (RIFP) SIGN-OFF" />
+          <InfoBox color="#1e40af" bg="#eff6ff" border="#bfdbfe">
+            The RIFP must acknowledge this verification by providing their name and phone number before the report is submitted.
+          </InfoBox>
+          <TwoCol>
+            <Field label="RIFP Name (Sign-off)" req>
+              <Inp value={form.rifpSignoffName} onChange={v=>set("rifpSignoffName",v)} placeholder="Full name of RIFP" />
+            </Field>
+            <Field label="RIFP Phone (Sign-off)" req>
+              <Inp value={form.rifpSignoffPhone} onChange={v=>set("rifpSignoffPhone",v)} type="tel" placeholder="RIFP phone number" />
+            </Field>
+          </TwoCol>
+
           <label style={{display:"flex",alignItems:"flex-start",gap:10,padding:12,background:"#fefce8",border:"1.5px solid #fde68a",borderRadius:8,cursor:"pointer",fontSize:13,color:"#713f12"}}>
             <input type="checkbox" checked={form.supervisorDeclaration} style={{marginTop:2}}
               onChange={e=>set("supervisorDeclaration",e.target.checked)} />
-            I certify that the findings documented in this report are based on direct review of facility records, session plans, DHIS2 data, and physical location visits conducted on {form.verificationDate}.
+            I certify that the findings documented in this report are based on direct review of facility records, session plans, DHIS2 data, and settlement calls conducted on {form.verificationDate}. The RI Focal Person has been informed of these findings.
           </label>
 
           <button onClick={()=>setSubmitted(true)}
-            disabled={!form.supervisorDeclaration||!form.verifierName||!form.lga||!form.facilityName||!form.overallFindings}
-            style={{width:"100%",padding:14,background:(!form.supervisorDeclaration||!form.verifierName||!form.lga||!form.facilityName||!form.overallFindings)?"#94a3b8":"#003f7f",color:"#fff",border:"none",borderRadius:10,fontSize:15,fontWeight:800,cursor:(!form.supervisorDeclaration||!form.verifierName||!form.lga||!form.facilityName||!form.overallFindings)?"not-allowed":"pointer"}}>
+            disabled={!form.supervisorDeclaration||!form.verifierName||!form.lga||!form.facilityName||!form.overallFindings||!form.rifpSignoffName||!form.rifpSignoffPhone}
+            style={{width:"100%",padding:14,background:(!form.supervisorDeclaration||!form.verifierName||!form.lga||!form.facilityName||!form.overallFindings||!form.rifpSignoffName||!form.rifpSignoffPhone)?"#94a3b8":"#003f7f",color:"#fff",border:"none",borderRadius:10,fontSize:15,fontWeight:800,cursor:(!form.supervisorDeclaration||!form.verifierName||!form.lga||!form.facilityName||!form.overallFindings||!form.rifpSignoffName||!form.rifpSignoffPhone)?"not-allowed":"pointer"}}>
             Generate Verification Report
           </button>
           {(!form.verifierName||!form.lga||!form.facilityName)&&<p style={{fontSize:12,color:"#dc2626",textAlign:"center",margin:0}}>⚠ Complete required fields in Steps 1 & 2 before submitting.</p>}
